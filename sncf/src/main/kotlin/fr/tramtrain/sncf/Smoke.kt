@@ -27,4 +27,13 @@ fun main() = runBlocking {
         }
         check(deps.isNotEmpty()) { "aucun départ trouvé" }
     }
+    // Journée type de semaine : tous les départs du prochain lundi.
+    val monday = now.toLocalDate().with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.MONDAY)).atStartOfDay()
+    for ((from, to) in listOf(TramTrainLine.LA_CHAPELLE_CENTRE to TramTrainLine.NANTES,
+        TramTrainLine.NANTES to TramTrainLine.LA_CHAPELLE_CENTRE)) {
+        val day = DepartureFinder.next(timetable, RealtimeFeed.EMPTY, from.uic, to.uic, monday, limit = 100,
+            horizon = java.time.Duration.ofHours(24))
+        println("== Lundi ${monday.toLocalDate()} ${from.name} -> ${to.name} : " +
+            day.joinToString(" ") { it.scheduledDeparture.toLocalTime().toString() })
+    }
 }
