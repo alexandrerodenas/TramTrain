@@ -14,4 +14,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "TramTrain"
-include(":app", ":navitia")
+include(":app", ":sncf")

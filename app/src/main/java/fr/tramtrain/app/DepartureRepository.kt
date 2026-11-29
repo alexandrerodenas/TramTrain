@@ -1,49 +1,102 @@
 package fr.tramtrain.app
 
-import fr.tramtrain.navitia.Departure
-import fr.tramtrain.navitia.NavitiaClient
-import fr.tramtrain.navitia.NavitiaException
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
+import android.content.Context
+import fr.tramtrain.sncf.Departure
+import fr.tramtrain.sncf.DepartureFinder
+import fr.tramtrain.sncf.GtfsImporter
+import fr.tramtrain.sncf.RealtimeFeed
+import fr.tramtrain.sncf.SncfClient
+import fr.tramtrain.sncf.SncfException
+import fr.tramtrain.sncf.Timetable
+import fr.tramtrain.sncf.TimetableStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.time.Duration
+import java.time.LocalDateTime
 
-/** Prochains départs des deux trajets suivis. Utilisé par l'écran et par les alertes. */
-class DepartureRepository(private val settings: Settings) {
+/**
+ * Horaires théoriques (GTFS SNCF, gardés sur le téléphone et rechargés tous les 3 jours)
+ * + temps réel (GTFS-RT), pour les deux trajets suivis. Utilisé par l'écran et par les alertes.
+ */
+class DepartureRepository(context: Context) {
+    private val appContext = context.applicationContext
+    private val settings = Settings(appContext)
+    private val client = SncfClient()
+    private val timetableFile = File(appContext.filesDir, "timetable.json")
 
-    data class Result(val toCity: Outcome, val toHome: Outcome)
+    data class Result(
+        val toCity: List<Departure>,
+        val toHome: List<Departure>,
+        /** Null si le temps réel est à jour, sinon la raison (les horaires restent théoriques). */
+        val realtimeError: String?,
+    )
 
-    sealed interface Outcome {
-        data class Ok(val departures: List<Departure>) : Outcome
-        data class Failed(val message: String) : Outcome
+    /** [onDownload] est appelé quand il faut (re)télécharger les horaires, pour l'afficher. */
+    suspend fun load(
+        now: LocalDateTime = LocalDateTime.now(DepartureFinder.ZONE),
+        onDownload: () -> Unit = {},
+    ): Result {
+        val timetable = timetable(onDownload)
+        var realtimeError: String? = null
+        val rt = try {
+            client.realtime()
+        } catch (e: SncfException) {
+            realtimeError = e.message
+            RealtimeFeed.EMPTY
+        }
+        val home = settings.home.uic
+        val city = settings.city.uic
+        return Result(
+            toCity = DepartureFinder.next(timetable, rt, home, city, now),
+            toHome = DepartureFinder.next(timetable, rt, city, home, now),
+            realtimeError = realtimeError,
+        )
     }
 
-    suspend fun load(): Result {
-        val key = settings.apiKey
-        if (key.isBlank()) return Result(Outcome.Failed("Clé API manquante"), Outcome.Failed("Clé API manquante"))
-        val client = NavitiaClient(key)
-        return try {
-            val home = resolve(client, settings.homeStation)
-            val city = resolve(client, settings.cityStation)
-            coroutineScope {
-                val toCity = async { attempt { client.nextDepartures(home, city) } }
-                val toHome = async { attempt { client.nextDepartures(city, home) } }
-                Result(toCity.await(), toHome.await())
-            }
-        } catch (e: NavitiaException) {
-            val failed = Outcome.Failed(e.message ?: "Erreur")
-            Result(failed, failed)
+    /** Vrai si un train des deux trajets part dans [window] : sinon inutile d'interroger le temps réel. */
+    suspend fun hasDepartureWithin(window: Duration, now: LocalDateTime = LocalDateTime.now(DepartureFinder.ZONE)): Boolean {
+        val tt = timetable {}
+        val home = settings.home.uic
+        val city = settings.city.uic
+        return listOf(home to city, city to home).any { (a, b) ->
+            DepartureFinder.next(tt, RealtimeFeed.EMPTY, a, b, now.minusMinutes(30), limit = 1, horizon = window).isNotEmpty()
         }
     }
 
-    private suspend fun attempt(block: suspend () -> List<Departure>): Outcome = try {
-        Outcome.Ok(block())
-    } catch (e: NavitiaException) {
-        Outcome.Failed(e.message ?: "Erreur")
+    private suspend fun timetable(onDownload: () -> Unit): Timetable = lock.withLock {
+        cached?.let { if (fresh(it)) return it }
+        val stored = withContext(Dispatchers.IO) { TimetableStore.load(timetableFile) }
+        if (stored != null && fresh(stored)) return stored.also { cached = it }
+        onDownload()
+        try {
+            val imported = withContext(Dispatchers.IO) {
+                val zip = File(appContext.cacheDir, "gtfs.zip")
+                client.downloadTimetable(zip)
+                try {
+                    GtfsImporter.import(zip).also { TimetableStore.save(timetableFile, it) }
+                } finally {
+                    zip.delete()
+                }
+            }
+            imported.also { cached = it }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Pas de réseau ou fichier illisible : on garde les anciens horaires s'il y en a.
+            stored?.also { cached = it }
+                ?: throw (e as? SncfException ?: SncfException("Impossible de charger les horaires", e))
+        }
     }
 
-    private suspend fun resolve(client: NavitiaClient, name: String): String {
-        settings.cachedStationId(name)?.let { return it }
-        val station = client.findStation(name) ?: throw NavitiaException("Arrêt introuvable : $name")
-        settings.cacheStationId(name, station.id)
-        return station.id
+    private fun fresh(t: Timetable) =
+        System.currentTimeMillis() - t.importedAt < Duration.ofDays(3).toMillis()
+
+    companion object {
+        private val lock = Mutex()
+        @Volatile private var cached: Timetable? = null
     }
 }

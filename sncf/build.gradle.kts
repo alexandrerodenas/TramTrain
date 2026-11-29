@@ -16,8 +16,15 @@ kotlin {
 
 dependencies {
     api(libs.coroutines.core)
-    implementation(libs.serialization.json)
     api(libs.okhttp)
+    implementation(libs.serialization.json)
     testImplementation(libs.junit)
-    testImplementation(libs.okhttp.mockwebserver)
+}
+
+// Vérification sur les vrais flux SNCF : ./gradlew :sncf:smoke
+tasks.register<JavaExec>("smoke") {
+    group = "verification"
+    description = "Télécharge les vrais flux et affiche les prochains départs."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("fr.tramtrain.sncf.SmokeKt")
 }

@@ -1,21 +1,19 @@
 # Tram-train Nantes ↔ Châteaubriant
 
-Prototype d'appli Android (Kotlin + Jetpack Compose) qui affiche les prochains départs
-directs du tram-train entre deux gares de la ligne, dans les deux sens, avec les retards
-et les trains supprimés, à partir de l'API SNCF (Navitia).
+Appli Android perso (Kotlin + Jetpack Compose) : les prochains tram-trains de la ligne C7,
+avec retards, suppressions et alertes. **Aucune clé API** : elle utilise les flux publics
+de la SNCF publiés sur [transport.data.gouv.fr](https://transport.data.gouv.fr/datasets/horaires-sncf).
 
 ## Ce que fait l'appli
 
-Appli perso, volontairement simple :
-
-- Deux onglets : **La Chapelle-sur-Erdre Centre → Nantes** et **Nantes (Jardin des Plantes) → La Chapelle-sur-Erdre Centre**.
-  L'onglet du matin (vers Nantes) s'ouvre avant 14 h, celui du retour après.
+- Deux onglets : **La Chapelle Centre → Nantes** et **Nantes (Jardin des Plantes) → La Chapelle Centre**.
+  L'onglet vers Nantes s'ouvre avant 14 h, celui du retour après.
 - Pour chaque train : heure prévue, heure réelle si retard, « À l'heure », « +N min » ou « Supprimé »,
-  heure d'arrivée et messages de perturbation. Mise à jour chaque minute, ou en tirant la liste.
-- **Alertes** : toutes les 15 minutes, l'appli vérifie les trains des 2 prochaines heures sur les deux
-  trajets et envoie une notification si l'un est supprimé ou a 5 min de retard ou plus.
-  Désactivables dans Options.
-- **Options avancées** : changer les deux arrêts (n'importe quelle gare de la ligne).
+  heure d'arrivée, numéro du train et messages de perturbation. Mise à jour chaque minute, ou en tirant la liste.
+- **Alertes** : toutes les 15 minutes (quand des trains circulent), l'appli vérifie les trains des
+  2 prochaines heures sur les deux trajets et envoie une notification si l'un est supprimé ou a
+  5 min de retard ou plus. Désactivables dans Options.
+- **Options avancées** : changer les deux arrêts (n'importe quel arrêt de la ligne).
 
 ## Installer
 
@@ -23,33 +21,24 @@ Télécharge https://github.com/alexandrerodenas/TramTrain/releases/latest/downl
 (connecté à GitHub, le dépôt est privé), ouvre-le sur le téléphone et autorise l'installation.
 Les nouvelles versions s'installent par-dessus l'ancienne.
 
-## Clé API
+## Données
 
-1. Demande une clé gratuite sur https://www.digital.sncf.com/startup/api (page officielle, lien « token développeur » ; environ 5 000 requêtes par jour).
-2. Au premier lancement, l'appli la demande et la garde sur le téléphone (bouton « Clé API » pour la changer).
+| Flux | Usage | Taille |
+| --- | --- | --- |
+| [GTFS SNCF](https://eu.ftp.opendatasoft.com/sncf/plandata/Export_OpenData_SNCF_GTFS_NewTripId.zip) | horaires théoriques, téléchargés tous les 3 jours, seuls les ~185 trains de la ligne sont gardés | ≈ 5 Mo |
+| [GTFS-RT trip updates](https://proxy.transport.data.gouv.fr/resource/sncf-gtfs-rt-trip-updates) | retards et suppressions | ≈ 650 Ko par appel |
+| [GTFS-RT service alerts](https://proxy.transport.data.gouv.fr/resource/sncf-gtfs-rt-service-alerts) | messages de perturbation | variable |
 
-Option : mets `navitia.key=TA_CLE` dans `local.properties` (non versionné) pour l'embarquer à la compilation.
-
-Chaque rafraîchissement fait 4 appels (2 par sens : temps réel et théorique) : environ 240 par heure
-d'appli ouverte, et environ 400 par jour pour les alertes en arrière-plan. Le quota est d'environ 5 000 par jour.
+Le flux temps réel couvre toute la France : chaque rafraîchissement télécharge donc quelques centaines de Ko.
 
 ## Compiler
 
+- **GitHub** : le workflow `.github/workflows/build.yml` lance les tests, vérifie les vrais flux
+  (`:sncf:smoke`), compile l'APK et le publie dans la release `latest`.
 - **Android Studio** : ouvrir le dossier, puis Run.
-- **Ligne de commande** : `./gradlew :app:assembleDebug`, l'APK est dans `app/build/outputs/apk/debug/`.
-- **GitHub** : le workflow `.github/workflows/build.yml` compile l'APK à chaque push et le
-  publie dans les artefacts du run.
-
-Tests du client API (JVM pur) : `./gradlew :navitia:test`.
+- Tests (JVM pur) : `./gradlew :sncf:test`. Vérification sur les vrais flux : `./gradlew :sncf:smoke`.
 
 ## Organisation
 
-- `navitia/` : client de l'API SNCF, en Kotlin pur et testé (recherche de gare, départs, retards, suppressions).
-- `app/` : appli Android (écran Compose, ViewModel, préférences).
-
-## Limites connues du prototype
-
-- Les trains supprimés sont déduits en comparant l'horaire théorique et le temps réel
-  (Navitia retire les trains supprimés du temps réel), ou via une perturbation « NO_SERVICE ».
-- Les identifiants de gares sont résolus par leur nom via l'API au premier appel, puis gardés en cache.
-- Pas encore de mode hors ligne (GTFS) ni de widget.
+- `sncf/` : lecture du GTFS et du GTFS-RT (lecteur protobuf maison), calcul des départs. Kotlin pur, testé.
+- `app/` : appli Android (écran Compose, ViewModel, préférences, alertes WorkManager).

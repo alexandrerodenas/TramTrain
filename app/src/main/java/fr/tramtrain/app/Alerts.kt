@@ -18,8 +18,10 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import fr.tramtrain.navitia.Departure
-import fr.tramtrain.navitia.DepartureStatus
+import fr.tramtrain.sncf.Departure
+import fr.tramtrain.sncf.DepartureFinder
+import fr.tramtrain.sncf.DepartureStatus
+import fr.tramtrain.sncf.SncfException
 import java.time.Duration
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -34,15 +36,22 @@ class AlertWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
     override suspend fun doWork(): Result {
         val settings = Settings(applicationContext)
         if (!settings.alertsEnabled) return Result.success()
-        val result = DepartureRepository(settings).load()
-        val now = LocalDateTime.now()
+        val repository = DepartureRepository(applicationContext)
+        val result = try {
+            // La nuit, aucun train : on n'interroge pas le temps réel (économise données et batterie).
+            if (!repository.hasDepartureWithin(WINDOW)) return Result.success()
+            repository.load()
+        } catch (e: SncfException) {
+            return Result.success() // on réessaiera dans 15 minutes
+        }
+        if (result.realtimeError != null) return Result.success()
+        val now = LocalDateTime.now(DepartureFinder.ZONE)
         val trips = listOf(
-            result.toCity to "${settings.homeStation} → ${settings.cityStation}",
-            result.toHome to "${settings.cityStation} → ${settings.homeStation}",
+            result.toCity to "${settings.home.name} → ${settings.city.name}",
+            result.toHome to "${settings.city.name} → ${settings.home.name}",
         )
         val fresh = mutableListOf<String>()
-        for ((outcome, label) in trips) {
-            val departures = (outcome as? DepartureRepository.Outcome.Ok)?.departures ?: continue
+        for ((departures, label) in trips) {
             for (d in alertable(departures, now)) {
                 val key = alertKey(d)
                 if (settings.alreadyNotified(key)) continue
@@ -59,7 +68,8 @@ class AlertWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         private const val MIN_DELAY_MINUTES = 5
 
         fun alertable(departures: List<Departure>, now: LocalDateTime) = departures.filter {
-            it.scheduledDeparture.isBefore(now.plus(WINDOW)) && it.expectedDeparture.isAfter(now) &&
+            it.scheduledDeparture.isBefore(now.plus(WINDOW)) &&
+                (it.expectedDeparture.isAfter(now) || it.scheduledDeparture.isAfter(now)) &&
                 (it.status == DepartureStatus.CANCELLED || it.delayMinutes >= MIN_DELAY_MINUTES)
         }
 

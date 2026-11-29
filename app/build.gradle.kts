@@ -1,18 +1,8 @@
-import java.util.Properties
-
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
-
-// Clé API facultative à la compilation : navitia.key=... dans local.properties,
-// ou variable d'environnement NAVITIA_KEY. Sinon, l'appli la demande au premier lancement.
-val localProps = Properties().apply {
-    val f = rootProject.file("local.properties")
-    if (f.exists()) f.inputStream().use { load(it) }
-}
-val navitiaKey: String = localProps.getProperty("navitia.key") ?: System.getenv("NAVITIA_KEY") ?: ""
 
 android {
     namespace = "fr.tramtrain.app"
@@ -23,8 +13,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1)
-        versionName = "0.2.0"
-        buildConfigField("String", "NAVITIA_KEY", "\"$navitiaKey\"")
+        versionName = "0.3.0"
     }
 
     // Clé de signature fixe (versionnée) : chaque APK compilé sur GitHub peut ainsi
@@ -57,7 +46,7 @@ android {
 }
 
 dependencies {
-    implementation(project(":navitia"))
+    implementation(project(":sncf"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)

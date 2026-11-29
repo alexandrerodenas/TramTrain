@@ -19,10 +19,11 @@ jobs:
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
       - name: Tests et APK
-        env:
-          # Facultatif : ajoute le secret NAVITIA_KEY au dépôt pour embarquer la clé dans l'APK.
-          NAVITIA_KEY: ${{ secrets.NAVITIA_KEY }}
-        run: ./gradlew :navitia:test :app:assembleDebug
+        run: ./gradlew :sncf:test :app:assembleDebug
+      # Vérifie sur les vrais flux SNCF que la ligne et les prochains départs sont bien trouvés.
+      - name: Test sur les vrais flux SNCF
+        continue-on-error: true
+        run: ./gradlew :sncf:smoke
       - run: cp app/build/outputs/apk/debug/app-debug.apk tramtrain.apk
       - uses: actions/upload-artifact@v4
         with:
