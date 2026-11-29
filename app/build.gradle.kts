@@ -13,7 +13,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1)
-        versionName = "0.3.0"
+        versionName = "0.4.0"
     }
 
     // Clé de signature fixe (versionnée) : chaque APK compilé sur GitHub peut ainsi

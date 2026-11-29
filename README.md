@@ -13,6 +13,8 @@ de la SNCF publiés sur [transport.data.gouv.fr](https://transport.data.gouv.fr/
 - **Alertes** : toutes les 15 minutes (quand des trains circulent), l'appli vérifie les trains des
   2 prochaines heures sur les deux trajets et envoie une notification si l'un est supprimé ou a
   5 min de retard ou plus. Désactivables dans Options.
+- **Infos X** : un troisième onglet affiche le compte X [@TERPays2LaLoire](https://x.com/TERPays2LaLoire).
+  On s'y connecte une fois à X, la connexion est gardée.
 - **Options avancées** : changer les deux arrêts (n'importe quel arrêt de la ligne).
 
 ## Installer

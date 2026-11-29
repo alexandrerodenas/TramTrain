@@ -107,24 +107,30 @@ fun TramTrainApp(vm: DeparturesViewModel = viewModel()) {
                     text = { TabLabel(state.home, state.city) })
                 Tab(selected = tab == 1, onClick = { tab = 1 },
                     text = { TabLabel(state.city, state.home) })
+                Tab(selected = tab == 2, onClick = { tab = 2 },
+                    text = { Text("Infos X", style = MaterialTheme.typography.labelMedium) })
             }
-            PullToRefreshBox(
-                isRefreshing = state.refreshing,
-                onRefresh = vm::refreshNow,
-                modifier = Modifier.weight(1f),
-            ) {
-                DirectionList(if (tab == 0) state.toCity else state.toHome)
-            }
-            state.realtimeWarning?.let {
-                Text(it, style = MaterialTheme.typography.labelSmall, color = StatusColors.delayed,
-                    modifier = Modifier.padding(horizontal = 16.dp))
-            }
-            state.updatedAt?.let {
-                Text(
-                    "Mis à jour à ${it.format(HOUR)} · données SNCF (transport.data.gouv.fr)",
-                    style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                )
+            if (tab == 2) {
+                Box(Modifier.weight(1f)) { XFeed() }
+            } else {
+                PullToRefreshBox(
+                    isRefreshing = state.refreshing,
+                    onRefresh = vm::refreshNow,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    DirectionList(if (tab == 0) state.toCity else state.toHome)
+                }
+                state.realtimeWarning?.let {
+                    Text(it, style = MaterialTheme.typography.labelSmall, color = StatusColors.delayed,
+                        modifier = Modifier.padding(horizontal = 16.dp))
+                }
+                state.updatedAt?.let {
+                    Text(
+                        "Mis à jour à ${it.format(HOUR)} · données SNCF (transport.data.gouv.fr)",
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
             }
         }
     }
