@@ -1,0 +1,14 @@
+{
+  "journeys": [
+    {"sections": [{"type": "public_transport", "departure_date_time": "20261129T072000", "arrival_date_time": "20261129T083500",
+      "display_informations": {"direction": "Châteaubriant (Châteaubriant)", "trip_short_name": "858401", "physical_mode": "Tram-train"}}]},
+    {"sections": [{"type": "public_transport", "departure_date_time": "20261129T082000", "arrival_date_time": "20261129T093500",
+      "display_informations": {"direction": "Châteaubriant (Châteaubriant)", "trip_short_name": "858403", "physical_mode": "Tram-train"}}]},
+    {"sections": [{"type": "public_transport", "departure_date_time": "20261129T092000", "arrival_date_time": "20261129T103500",
+      "display_informations": {"direction": "Châteaubriant (Châteaubriant)", "trip_short_name": "858405", "physical_mode": "Tram-train"}}]},
+    {"sections": [{"type": "public_transport", "departure_date_time": "20261129T102000", "arrival_date_time": "20261129T113500",
+      "display_informations": {"direction": "Châteaubriant (Châteaubriant)", "trip_short_name": "858407", "physical_mode": "Tram-train"}}]},
+    {"sections": [{"type": "public_transport", "departure_date_time": "20261129T122000", "arrival_date_time": "20261129T133500",
+      "display_informations": {"direction": "Châteaubriant (Châteaubriant)", "trip_short_name": "858409", "physical_mode": "Tram-train"}}]}
+  ]
+}
