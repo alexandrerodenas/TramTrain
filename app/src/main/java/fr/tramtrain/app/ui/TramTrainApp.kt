@@ -250,7 +250,7 @@ private fun ApiKeyDialog(canDismiss: Boolean, onSave: (String) -> Unit, onDismis
         title = { Text("Clé API SNCF") },
         text = {
             Column {
-                Text("Demande une clé gratuite sur numerique.sncf.com (API SNCF), puis colle-la ici.")
+                Text("Demande une clé gratuite sur digital.sncf.com/startup/api, puis colle-la ici.")
                 Spacer(Modifier.padding(4.dp))
                 OutlinedTextField(
                     value = key,

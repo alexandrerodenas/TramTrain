@@ -14,7 +14,7 @@ et les trains supprimés, à partir de l'API SNCF (Navitia).
 
 ## Clé API
 
-1. Demande une clé gratuite sur https://numerique.sncf.com/startup/api/ (environ 5 000 requêtes par jour).
+1. Demande une clé gratuite sur https://www.digital.sncf.com/startup/api (page officielle, lien « token développeur » ; environ 5 000 requêtes par jour).
 2. Au premier lancement, l'appli la demande et la garde sur le téléphone (bouton « Clé API » pour la changer).
 
 Option : mets `navitia.key=TA_CLE` dans `local.properties` (non versionné) pour l'embarquer à la compilation.

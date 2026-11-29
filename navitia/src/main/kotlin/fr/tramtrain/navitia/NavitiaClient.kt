@@ -16,7 +16,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Client minimal de l'API SNCF (Navitia). La clé se demande gratuitement sur
- * https://numerique.sncf.com/startup/api/ et s'envoie en authentification Basic (clé comme identifiant).
+ * https://www.digital.sncf.com/startup/api et s'envoie en authentification Basic (clé comme identifiant).
  */
 class NavitiaClient(
     private val apiKey: String,
