@@ -1,0 +1,11 @@
+name: Probe flux
+on:
+  push:
+    branches: [probe-flux]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install gtfs-realtime-bindings
+      - run: python3 tools/probe.py
