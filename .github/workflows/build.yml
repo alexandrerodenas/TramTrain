@@ -5,6 +5,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -20,7 +23,20 @@ jobs:
           # Facultatif : ajoute le secret NAVITIA_KEY au dépôt pour embarquer la clé dans l'APK.
           NAVITIA_KEY: ${{ secrets.NAVITIA_KEY }}
         run: ./gradlew :navitia:test :app:assembleDebug
+      - run: cp app/build/outputs/apk/debug/app-debug.apk tramtrain.apk
       - uses: actions/upload-artifact@v4
         with:
           name: tramtrain-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: tramtrain.apk
+      # Sur main, l'APK est publié dans une release « latest » pour un lien de téléchargement fixe :
+      # https://github.com/<owner>/<repo>/releases/latest/download/tramtrain.apk
+      - name: Publier la release
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest tramtrain.apk \
+            --title "Tram-train (build ${{ github.run_number }})" \
+            --notes "APK compilé depuis ${{ github.sha }}." \
+            --target "${{ github.sha }}" --latest

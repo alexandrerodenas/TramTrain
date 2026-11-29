@@ -1,5 +1,6 @@
 package fr.tramtrain.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,7 +25,9 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -52,19 +55,27 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import fr.tramtrain.app.DeparturesViewModel
 import fr.tramtrain.app.DirectionState
+import fr.tramtrain.app.Settings
+import fr.tramtrain.app.UiState
 import fr.tramtrain.navitia.Departure
 import fr.tramtrain.navitia.DepartureStatus
 import fr.tramtrain.navitia.TramTrainLine
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
 private val HOUR = DateTimeFormatter.ofPattern("HH:mm")
+
+/** Nom affiché d'un arrêt : la gare de Nantes est indiquée côté Jardin des Plantes. */
+fun displayName(station: String) =
+    if (station == "Nantes") "Nantes (Jardin des Plantes)" else station
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TramTrainApp(vm: DeparturesViewModel = viewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
-    var showKeyDialog by rememberSaveable { mutableStateOf(false) }
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    // Le matin on part vers Nantes, l'après-midi on rentre.
+    var tab by rememberSaveable { mutableIntStateOf(if (LocalTime.now().hour < 14) 0 else 1) }
 
     // Rafraîchissement automatique uniquement quand l'appli est au premier plan.
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -80,40 +91,37 @@ fun TramTrainApp(vm: DeparturesViewModel = viewModel()) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    if (!state.hasKey || showKeyDialog) {
-        ApiKeyDialog(
-            canDismiss = state.hasKey,
-            onSave = { vm.saveApiKey(it); showKeyDialog = false },
-            onDismiss = { showKeyDialog = false },
-        )
+    if (!state.hasKey) {
+        ApiKeyDialog(canDismiss = false, onSave = vm::saveApiKey, onDismiss = {})
+    }
+
+    if (showSettings) {
+        BackHandler { showSettings = false }
+        SettingsScreen(state, vm, onClose = { showSettings = false })
+        return
     }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Tram-train") },
-                actions = { TextButton(onClick = { showKeyDialog = true }) { Text("Clé API") } },
+                actions = { TextButton(onClick = { showSettings = true }) { Text("Options") } },
             )
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            StationPickers(
-                a = state.stationA,
-                b = state.stationB,
-                onChange = vm::selectStations,
-            )
             TabRow(selectedTabIndex = tab) {
                 Tab(selected = tab == 0, onClick = { tab = 0 },
-                    text = { Text("→ ${state.stationB}") })
+                    text = { TabLabel(state.homeStation, state.cityStation) })
                 Tab(selected = tab == 1, onClick = { tab = 1 },
-                    text = { Text("→ ${state.stationA}") })
+                    text = { TabLabel(state.cityStation, state.homeStation) })
             }
             PullToRefreshBox(
                 isRefreshing = state.refreshing,
                 onRefresh = vm::refreshNow,
                 modifier = Modifier.weight(1f),
             ) {
-                DirectionList(if (tab == 0) state.outbound else state.inbound)
+                DirectionList(if (tab == 0) state.toCity else state.toHome)
             }
             state.updatedAt?.let {
                 Text(
@@ -126,16 +134,58 @@ fun TramTrainApp(vm: DeparturesViewModel = viewModel()) {
     }
 }
 
+@Composable
+private fun TabLabel(from: String, to: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(displayName(from), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        Text("→ ${displayName(to)}", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun StationPickers(a: String, b: String, onChange: (String, String) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        StationDropdown("Gare A", a, Modifier.weight(1f)) { if (it != b) onChange(it, b) else onChange(it, a) }
-        TextButton(onClick = { onChange(b, a) }) { Text("⇄") }
-        StationDropdown("Gare B", b, Modifier.weight(1f)) { if (it != a) onChange(a, it) else onChange(b, it) }
+private fun SettingsScreen(state: UiState, vm: DeparturesViewModel, onClose: () -> Unit) {
+    var showKeyDialog by rememberSaveable { mutableStateOf(false) }
+    var showAdvanced by rememberSaveable { mutableStateOf(false) }
+    if (showKeyDialog) {
+        ApiKeyDialog(canDismiss = true,
+            onSave = { vm.saveApiKey(it); showKeyDialog = false },
+            onDismiss = { showKeyDialog = false })
+    }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Options") },
+                navigationIcon = { TextButton(onClick = onClose) { Text("←") } },
+            )
+        },
+    ) { padding ->
+        Column(Modifier.padding(padding).padding(16.dp).fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Alertes", style = MaterialTheme.typography.titleMedium)
+                    Text("Notification quand un train des 2 prochaines heures est supprimé ou a 5 min de retard ou plus.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(checked = state.alertsEnabled, onCheckedChange = vm::setAlerts)
+            }
+            OutlinedButton(onClick = { showKeyDialog = true }) { Text("Changer la clé API SNCF") }
+            TextButton(onClick = { showAdvanced = !showAdvanced }) {
+                Text(if (showAdvanced) "Masquer les options avancées" else "Options avancées")
+            }
+            if (showAdvanced) {
+                StationDropdown("Arrêt de départ le matin", state.homeStation, Modifier.fillMaxWidth()) {
+                    if (it != state.cityStation) vm.saveStations(it, state.cityStation)
+                }
+                StationDropdown("Arrêt de départ du retour", state.cityStation, Modifier.fillMaxWidth()) {
+                    if (it != state.homeStation) vm.saveStations(state.homeStation, it)
+                }
+                TextButton(onClick = { vm.saveStations(Settings.DEFAULT_HOME, Settings.DEFAULT_CITY) }) {
+                    Text("Revenir aux arrêts par défaut")
+                }
+            }
+        }
     }
 }
 
@@ -145,7 +195,7 @@ private fun StationDropdown(label: String, value: String, modifier: Modifier, on
     var expanded by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }, modifier = modifier) {
         OutlinedTextField(
-            value = value,
+            value = displayName(value),
             onValueChange = {},
             readOnly = true,
             singleLine = true,
@@ -156,7 +206,7 @@ private fun StationDropdown(label: String, value: String, modifier: Modifier, on
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             TramTrainLine.stations.forEach { station ->
                 DropdownMenuItem(
-                    text = { Text(station) },
+                    text = { Text(displayName(station)) },
                     onClick = { expanded = false; onSelect(station) },
                 )
             }

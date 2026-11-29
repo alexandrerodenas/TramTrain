@@ -6,11 +6,22 @@ et les trains supprimés, à partir de l'API SNCF (Navitia).
 
 ## Ce que fait l'appli
 
-- Choix de deux gares de la ligne (Nantes et Châteaubriant par défaut), bouton ⇄ pour inverser.
-- Un onglet par sens, avec pour chaque train : heure prévue, heure réelle si retard,
-  « À l'heure », « +N min » ou « Supprimé », heure d'arrivée, mode (tram-train ou car) et
-  messages de perturbation.
-- Rafraîchissement automatique chaque minute quand l'appli est ouverte, et en tirant la liste.
+Appli perso, volontairement simple :
+
+- Deux onglets : **La Chapelle-sur-Erdre Centre → Nantes** et **Nantes (Jardin des Plantes) → La Chapelle-sur-Erdre Centre**.
+  L'onglet du matin (vers Nantes) s'ouvre avant 14 h, celui du retour après.
+- Pour chaque train : heure prévue, heure réelle si retard, « À l'heure », « +N min » ou « Supprimé »,
+  heure d'arrivée et messages de perturbation. Mise à jour chaque minute, ou en tirant la liste.
+- **Alertes** : toutes les 15 minutes, l'appli vérifie les trains des 2 prochaines heures sur les deux
+  trajets et envoie une notification si l'un est supprimé ou a 5 min de retard ou plus.
+  Désactivables dans Options.
+- **Options avancées** : changer les deux arrêts (n'importe quelle gare de la ligne).
+
+## Installer
+
+Télécharge https://github.com/alexandrerodenas/TramTrain/releases/latest/download/tramtrain.apk
+(connecté à GitHub, le dépôt est privé), ouvre-le sur le téléphone et autorise l'installation.
+Les nouvelles versions s'installent par-dessus l'ancienne.
 
 ## Clé API
 
@@ -19,8 +30,8 @@ et les trains supprimés, à partir de l'API SNCF (Navitia).
 
 Option : mets `navitia.key=TA_CLE` dans `local.properties` (non versionné) pour l'embarquer à la compilation.
 
-Chaque rafraîchissement fait 4 appels (2 par sens : temps réel et théorique), soit environ
-240 appels par heure d'utilisation continue.
+Chaque rafraîchissement fait 4 appels (2 par sens : temps réel et théorique) : environ 240 par heure
+d'appli ouverte, et environ 400 par jour pour les alertes en arrière-plan. Le quota est d'environ 5 000 par jour.
 
 ## Compiler
 
