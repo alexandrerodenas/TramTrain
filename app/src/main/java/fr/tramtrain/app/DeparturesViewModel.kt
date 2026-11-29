@@ -28,6 +28,7 @@ data class UiState(
     val home: Station,
     val city: Station,
     val alertsEnabled: Boolean,
+    val favorites: Set<Favorite>,
     val toCity: ListState = ListState.Loading,
     val toHome: ListState = ListState.Loading,
     val updatedAt: LocalDateTime? = null,
@@ -39,7 +40,7 @@ data class UiState(
 class DeparturesViewModel(private val app: Application) : AndroidViewModel(app) {
     private val settings = Settings(app)
     private val repository = DepartureRepository(app)
-    private val _state = MutableStateFlow(UiState(settings.home, settings.city, settings.alertsEnabled))
+    private val _state = MutableStateFlow(UiState(settings.home, settings.city, settings.alertsEnabled, settings.favorites))
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     private var autoRefresh: Job? = null
@@ -67,6 +68,22 @@ class DeparturesViewModel(private val app: Application) : AndroidViewModel(app) 
         settings.city = city
         _state.update { it.copy(home = home, city = city, toCity = ListState.Loading, toHome = ListState.Loading) }
         refreshNow()
+    }
+
+    /** Ajoute ou retire un train des favoris (même heure, même sens, en semaine). */
+    fun toggleFavorite(d: Departure, toCity: Boolean) {
+        val current = settings.favorites
+        val existing = current.filter { it.matches(d, toCity) || (it.toCity == toCity && it.time == d.scheduledDeparture.toLocalTime().withSecond(0)) }
+        val updated = if (existing.isNotEmpty()) current - existing.toSet()
+        else current + Favorite(toCity, d.scheduledDeparture.toLocalTime().withSecond(0))
+        settings.favorites = updated
+        _state.update { it.copy(favorites = updated) }
+    }
+
+    fun removeFavorite(f: Favorite) {
+        val updated = settings.favorites - f
+        settings.favorites = updated
+        _state.update { it.copy(favorites = updated) }
     }
 
     fun setAlerts(enabled: Boolean) {

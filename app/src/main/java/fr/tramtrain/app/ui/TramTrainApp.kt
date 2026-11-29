@@ -2,6 +2,8 @@ package fr.tramtrain.app.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -55,6 +57,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import fr.tramtrain.app.DeparturesViewModel
 import fr.tramtrain.app.ListState
+import fr.tramtrain.app.isFavorite
 import fr.tramtrain.app.UiState
 import fr.tramtrain.sncf.Departure
 import fr.tramtrain.sncf.DepartureStatus
@@ -118,7 +121,12 @@ fun TramTrainApp(vm: DeparturesViewModel = viewModel()) {
                     onRefresh = vm::refreshNow,
                     modifier = Modifier.weight(1f),
                 ) {
-                    DirectionList(if (tab == 0) state.toCity else state.toHome)
+                    val toCity = tab == 0
+                    DirectionList(
+                        state = if (toCity) state.toCity else state.toHome,
+                        isFavorite = { state.favorites.isFavorite(it, toCity) },
+                        onToggleFavorite = { vm.toggleFavorite(it, toCity) },
+                    )
                 }
                 state.realtimeWarning?.let {
                     Text(it, style = MaterialTheme.typography.labelSmall, color = StatusColors.delayed,
@@ -156,7 +164,7 @@ private fun SettingsScreen(state: UiState, vm: DeparturesViewModel, onClose: () 
             )
         },
     ) { padding ->
-        Column(Modifier.padding(padding).padding(16.dp).fillMaxWidth(),
+        Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(16.dp).fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -165,6 +173,17 @@ private fun SettingsScreen(state: UiState, vm: DeparturesViewModel, onClose: () 
                         style = MaterialTheme.typography.bodySmall)
                 }
                 Switch(checked = state.alertsEnabled, onCheckedChange = vm::setAlerts)
+            }
+            Text("Trains favoris (du lundi au vendredi)", style = MaterialTheme.typography.titleMedium)
+            Text("Toute alerte sur un favori donne une notification : suppression, retard même d'1 min, info trafic. " +
+                "Ajoute ou retire un favori avec l'étoile ☆ sur un train.", style = MaterialTheme.typography.bodySmall)
+            if (state.favorites.isEmpty()) Text("Aucun favori", style = MaterialTheme.typography.bodyMedium)
+            state.favorites.sortedWith(compareBy({ !it.toCity }, { it.time })).forEach { f ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val (from, to) = if (f.toCity) state.home to state.city else state.city to state.home
+                    Text("★ ${f.time.format(HOUR)} · ${from.name} → ${to.name}", Modifier.weight(1f))
+                    TextButton(onClick = { vm.removeFavorite(f) }) { Text("Retirer") }
+                }
             }
             TextButton(onClick = { showAdvanced = !showAdvanced }) {
                 Text(if (showAdvanced) "Masquer les options avancées" else "Options avancées")
@@ -210,7 +229,11 @@ private fun StationDropdown(label: String, value: Station, modifier: Modifier, o
 }
 
 @Composable
-private fun DirectionList(state: ListState) {
+private fun DirectionList(
+    state: ListState,
+    isFavorite: (Departure) -> Boolean,
+    onToggleFavorite: (Departure) -> Unit,
+) {
     when (state) {
         ListState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
         ListState.Downloading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
@@ -227,7 +250,9 @@ private fun DirectionList(state: ListState) {
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(state.departures, key = { it.tripId }) { DepartureCard(it) }
+                items(state.departures, key = { it.tripId }) {
+                    DepartureCard(it, isFavorite(it), onToggleFavorite = { onToggleFavorite(it) })
+                }
             }
     }
 }
@@ -242,7 +267,7 @@ private fun CenteredMessage(text: String) {
 }
 
 @Composable
-private fun DepartureCard(d: Departure) {
+private fun DepartureCard(d: Departure, favorite: Boolean, onToggleFavorite: () -> Unit) {
     val cancelled = d.status == DepartureStatus.CANCELLED
     Card(colors = CardDefaults.cardColors()) {
         Column(Modifier.padding(16.dp).fillMaxWidth()) {
@@ -264,6 +289,11 @@ private fun DepartureCard(d: Departure) {
                 }
                 Spacer(Modifier.weight(1f))
                 StatusLabel(d)
+                val weekend = d.scheduledDeparture.dayOfWeek.value >= 6
+                TextButton(onClick = onToggleFavorite, enabled = favorite || !weekend) {
+                    Text(if (favorite) "★" else "☆", style = MaterialTheme.typography.titleLarge,
+                        color = if (favorite) StatusColors.delayed else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             Text(
                 "Arrivée ${d.expectedArrival.format(HOUR)} · ${d.direction}",

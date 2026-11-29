@@ -25,6 +25,11 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("alerts", true)
         set(value) = prefs.edit().putBoolean("alerts", value).apply()
 
+    /** Trains favoris (préréglés au premier lancement). */
+    var favorites: Set<Favorite>
+        get() = prefs.getStringSet("favorites", null)?.mapNotNull(Favorite::decode)?.toSet() ?: Favorite.DEFAULTS
+        set(value) = prefs.edit().putStringSet("favorites", value.map { it.encode() }.toSet()).apply()
+
     private fun station(key: String) = prefs.getString(key, null)?.let(TramTrainLine::station)
 
     /** Alertes déjà envoyées (clé = train + statut), pour ne pas notifier deux fois. */

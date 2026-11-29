@@ -39,23 +39,26 @@ class AlertWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         val repository = DepartureRepository(applicationContext)
         val result = try {
             // La nuit, aucun train : on n'interroge pas le temps réel (économise données et batterie).
-            if (!repository.hasDepartureWithin(WINDOW)) return Result.success()
+            if (!repository.hasDepartureWithin(FAVORITE_WINDOW)) return Result.success()
             repository.load()
         } catch (e: SncfException) {
             return Result.success() // on réessaiera dans 15 minutes
         }
         if (result.realtimeError != null) return Result.success()
         val now = LocalDateTime.now(DepartureFinder.ZONE)
+        val favorites = settings.favorites
         val trips = listOf(
-            result.toCity to "${settings.home.name} → ${settings.city.name}",
-            result.toHome to "${settings.city.name} → ${settings.home.name}",
+            Triple(result.toCity, true, "${settings.home.name} → ${settings.city.name}"),
+            Triple(result.toHome, false, "${settings.city.name} → ${settings.home.name}"),
         )
         val fresh = mutableListOf<String>()
-        for ((departures, label) in trips) {
-            for (d in alertable(departures, now)) {
-                val key = alertKey(d)
+        for ((departures, toCity, label) in trips) {
+            for (d in departures) {
+                val favorite = favorites.isFavorite(d, toCity)
+                if (!(if (favorite) favoriteAlert(d, now) else alertable(d, now))) continue
+                val key = alertKey(d, favorite)
                 if (settings.alreadyNotified(key)) continue
-                Alerts.notify(applicationContext, d, label)
+                Alerts.notify(applicationContext, d, label, favorite)
                 fresh += key
             }
         }
@@ -65,16 +68,29 @@ class AlertWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
 
     companion object {
         private val WINDOW: Duration = Duration.ofHours(2)
+        /** Les favoris sont surveillés plus tôt, dès que la SNCF publie une information. */
+        private val FAVORITE_WINDOW: Duration = Duration.ofHours(4)
         private const val MIN_DELAY_MINUTES = 5
 
-        fun alertable(departures: List<Departure>, now: LocalDateTime) = departures.filter {
-            it.scheduledDeparture.isBefore(now.plus(WINDOW)) &&
-                (it.expectedDeparture.isAfter(now) || it.scheduledDeparture.isAfter(now)) &&
-                (it.status == DepartureStatus.CANCELLED || it.delayMinutes >= MIN_DELAY_MINUTES)
-        }
+        private fun upcoming(d: Departure, now: LocalDateTime, window: Duration) =
+            d.scheduledDeparture.isBefore(now.plus(window)) &&
+                (d.expectedDeparture.isAfter(now) || d.scheduledDeparture.isAfter(now))
 
-        /** Une nouvelle alerte part si le statut change ou si le retard augmente d'au moins 5 min. */
-        fun alertKey(d: Departure) = "${d.tripId}|${d.status}|${d.delayMinutes / 5}"
+        /** Trains ordinaires : suppression ou retard d'au moins 5 min. */
+        fun alertable(d: Departure, now: LocalDateTime) = upcoming(d, now, WINDOW) &&
+            (d.status == DepartureStatus.CANCELLED || d.delayMinutes >= MIN_DELAY_MINUTES)
+
+        /** Favoris : toute alerte (suppression, retard même d'1 min, message de perturbation). */
+        fun favoriteAlert(d: Departure, now: LocalDateTime) = upcoming(d, now, FAVORITE_WINDOW) &&
+            (d.status != DepartureStatus.ON_TIME || d.delayMinutes > 0 || d.messages.isNotEmpty())
+
+        /**
+         * Une nouvelle alerte part quand la situation change : statut, retard (par paliers de 5 min,
+         * à la minute pour un favori) ou nouveau message.
+         */
+        fun alertKey(d: Departure, favorite: Boolean) =
+            if (favorite) "${d.tripId}|${d.status}|${d.delayMinutes}|${d.messages.hashCode()}"
+            else "${d.tripId}|${d.status}|${d.delayMinutes / 5}"
     }
 }
 
@@ -101,14 +117,16 @@ object Alerts {
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
-    fun notify(context: Context, d: Departure, tripLabel: String) {
+    fun notify(context: Context, d: Departure, tripLabel: String, favorite: Boolean = false) {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
             != PackageManager.PERMISSION_GRANTED
         ) return
-        val title = when (d.status) {
-            DepartureStatus.CANCELLED -> "Supprimé : ${d.scheduledDeparture.format(HOUR)}"
-            else -> "+${d.delayMinutes} min : ${d.scheduledDeparture.format(HOUR)} → ${d.expectedDeparture.format(HOUR)}"
+        val star = if (favorite) "★ " else ""
+        val title = star + when {
+            d.status == DepartureStatus.CANCELLED -> "Supprimé : ${d.scheduledDeparture.format(HOUR)}"
+            d.delayMinutes > 0 -> "+${d.delayMinutes} min : ${d.scheduledDeparture.format(HOUR)} → ${d.expectedDeparture.format(HOUR)}"
+            else -> "Info trafic : ${d.scheduledDeparture.format(HOUR)}"
         }
         val text = listOf(tripLabel, d.messages.firstOrNull()).filterNotNull().joinToString("\n")
         val open = PendingIntent.getActivity(
