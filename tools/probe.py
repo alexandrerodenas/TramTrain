@@ -1,97 +1,67 @@
-"""Sonde des flux publics SNCF (exécutée sur GitHub Actions)."""
-import csv, io, json, sys, time, unicodedata, urllib.request, zipfile
+"""Sonde 2 : flux GTFS NewTripId + GTFS-RT, focalisée sur le tram-train."""
+import csv, io, time, urllib.request, zipfile
+from collections import Counter
 
-def get(url, timeout=120):
+def get(url, timeout=300):
     req = urllib.request.Request(url, headers={"User-Agent": "tramtrain-probe"})
     t = time.time()
     with urllib.request.urlopen(req, timeout=timeout) as r:
         data = r.read()
-        print(f"GET {url} -> {r.status} {len(data)} octets en {time.time()-t:.1f}s final={r.geturl()}")
+        print(f"GET {url} -> {r.status} {len(data)} octets en {time.time()-t:.1f}s")
         return data
 
-def norm(s):
-    s = unicodedata.normalize("NFD", s).encode("ascii", "ignore").decode().lower()
-    return s.replace("-", " ")
+z = zipfile.ZipFile(io.BytesIO(get("https://eu.ftp.opendatasoft.com/sncf/plandata/Export_OpenData_SNCF_GTFS_NewTripId.zip")))
+for i in z.infolist(): print("  fichier", i.filename, i.file_size)
+def rows(name): return csv.DictReader(io.TextIOWrapper(z.open(name), "utf-8-sig"))
+print("en-têtes:", {n: next(csv.reader(io.TextIOWrapper(z.open(n), "utf-8-sig"))) for n in z.namelist()})
+for r in rows("feed_info.txt"): print("feed_info", r)
 
-print("=== Jeux de données transport.data.gouv.fr ===")
-try:
-    ds = json.loads(get("https://transport.data.gouv.fr/api/datasets"))
-    for d in ds:
-        title = d.get("title", "")
-        if "sncf" in norm(title) or "ter" in norm(title).split():
-            print("#", d.get("id"), "|", title, "|", d.get("slug"))
-            for r in d.get("resources", []):
-                print("   -", r.get("format"), "|", r.get("title"), "|", r.get("original_url") or r.get("url"))
-except Exception as e:
-    print("ERREUR api", e)
+stops = {}
+for r in rows("stops.txt"):
+    if "TramTrain" in r["stop_id"] or "Chapelle" in r["stop_name"] and r["stop_lon"].startswith("-1.5"):
+        stops[r["stop_id"]] = r
+        print("  arrêt", r["stop_id"], "|", r["stop_name"], "|", r.get("parent_station"))
+tt = {s for s in stops if "TramTrain" in s}
+trips = {}
+for r in rows("stop_times.txt"):
+    if r["stop_id"] in tt:
+        trips.setdefault(r["trip_id"], []).append(r)
+print("trips tram-train:", len(trips))
+for t, v in list(trips.items())[:2]:
+    print(" trip", t)
+    for x in sorted(v, key=lambda x: int(x["stop_sequence"])): print("    ", dict(x))
+tr = {r["trip_id"]: r for r in rows("trips.txt") if r["trip_id"] in trips}
+print("  trips.txt:", list(tr.values())[:3])
+routes = Counter(r["route_id"] for r in tr.values())
+for r in rows("routes.txt"):
+    if r["route_id"] in routes: print("  route", routes[r["route_id"]], r)
+services = {r["service_id"] for r in tr.values()}
+names = z.namelist()
+for n in ("calendar.txt", "calendar_dates.txt"):
+    if n in names:
+        c = [r for r in rows(n) if r["service_id"] in services]
+        print(f"  {n} pour la ligne:", len(c), c[:3])
+        if n == "calendar_dates.txt":
+            print("   dates min/max", min(r["date"] for r in c), max(r["date"] for r in c))
 
-NAMES = ["nantes", "chapelle sur erdre centre", "haluchere", "babiniere", "chapelle aulnay",
-         "erdre active", "suce sur erdre", "nort sur erdre", "abbaretz", "isse", "chateaubriant"]
-CANDIDATES = [
-    "https://eu.ftp.opendatasoft.com/sncf/gtfs/export-ter-gtfs-last.zip",
-    "https://eu.ftp.opendatasoft.com/sncf/plandata/export-ter-gtfs-last.zip",
-    "https://eu.ftp.opendatasoft.com/sncf/plandata/Export_OpenData_SNCF_GTFS_NewTripId.zip",
-]
-gtfs = None
-for u in CANDIDATES:
-    try:
-        gtfs = get(u, 300); break
-    except Exception as e:
-        print("ERREUR", u, e)
-if gtfs:
-    z = zipfile.ZipFile(io.BytesIO(gtfs))
-    for i in z.infolist(): print("  fichier", i.filename, i.file_size)
-    def rows(name):
-        return csv.DictReader(io.TextIOWrapper(z.open(name), "utf-8-sig"))
-    stops = {}
-    for r in rows("stops.txt"):
-        n = norm(r["stop_name"])
-        if any(k in n for k in NAMES):
-            stops[r["stop_id"]] = r
-            print("  arrêt", r)
-    chat = {s for s, r in stops.items() if "chateaubriant" in norm(r["stop_name"])}
-    chap = {s for s, r in stops.items() if "chapelle sur erdre centre" in norm(r["stop_name"])}
-    trips_by = {}
-    for r in rows("stop_times.txt"):
-        if r["stop_id"] in stops:
-            trips_by.setdefault(r["trip_id"], []).append(r)
-    line = {t: v for t, v in trips_by.items() if any(x["stop_id"] in chap for x in v)}
-    print("trajets passant par La Chapelle Centre:", len(line))
-    for t, v in list(line.items())[:3]:
-        print(" trip", t)
-        for x in sorted(v, key=lambda x: int(x["stop_sequence"])): print("    ", x)
-    tr = {r["trip_id"]: r for r in rows("trips.txt") if r["trip_id"] in line}
-    print("  exemples trips.txt:", list(tr.values())[:3])
-    routes = {r["route_id"] for r in tr.values()}
-    for r in rows("routes.txt"):
-        if r["route_id"] in routes: print("  route", r)
-    names = z.namelist()
-    services = {r["service_id"] for r in tr.values()}
-    if "calendar.txt" in names:
-        c = [r for r in rows("calendar.txt") if r["service_id"] in services]
-        print("  calendar.txt lignes pour la ligne:", len(c), c[:2])
-    if "calendar_dates.txt" in names:
-        c = [r for r in rows("calendar_dates.txt") if r["service_id"] in services]
-        print("  calendar_dates lignes pour la ligne:", len(c), c[:3])
-    line_trip_ids = set(line)
-else:
-    line_trip_ids = set()
-
-print("=== GTFS-RT ===")
 from google.transit import gtfs_realtime_pb2
-for u in ["https://proxy.transport.data.gouv.fr/resource/sncf-ter-gtfs-rt-trip-updates",
-          "https://proxy.transport.data.gouv.fr/resource/sncf-gtfs-rt-trip-updates",
-          "https://proxy.transport.data.gouv.fr/resource/sncf-gtfs-rt-service-alerts",
-          "https://proxy.transport.data.gouv.fr/resource/sncf-all-gtfs-rt-trip-updates"]:
-    try:
-        data = get(u)
-        f = gtfs_realtime_pb2.FeedMessage(); f.ParseFromString(data)
-        print("  entités:", len(f.entity), "horodatage:", f.header.timestamp)
-        hits = [e for e in f.entity if e.HasField("trip_update") and e.trip_update.trip.trip_id in line_trip_ids]
-        print("  correspondances exactes avec la ligne:", len(hits))
-        sample = hits[:2] or [e for e in f.entity if e.HasField("trip_update")][:2]
-        for e in sample: print(str(e)[:1500])
-        alerts = [e for e in f.entity if e.HasField("alert")][:2]
-        for e in alerts: print(str(e)[:1500])
-    except Exception as e:
-        print("ERREUR", u, e)
+f = gtfs_realtime_pb2.FeedMessage()
+f.ParseFromString(get("https://proxy.transport.data.gouv.fr/resource/sncf-gtfs-rt-trip-updates"))
+print("RT entités", len(f.entity))
+tu = [e for e in f.entity if e.HasField("trip_update")]
+line = [e for e in tu if any("TramTrain" in s.stop_id for s in e.trip_update.stop_time_update)]
+print("RT tram-train:", len(line), "dont trip_id présent dans le GTFS:", sum(e.trip_update.trip.trip_id in trips for e in line))
+print("RT schedule_relationship:", Counter(e.trip_update.trip.schedule_relationship for e in tu))
+for e in line[:3]: print(str(e)[:2500])
+canc = [e for e in tu if e.trip_update.trip.schedule_relationship == 3][:1]
+for e in canc: print("ANNULÉ exemple:", str(e)[:800])
+skip = [e for e in tu if any(s.schedule_relationship == 1 for s in e.trip_update.stop_time_update)][:1]
+for e in skip: print("SKIPPED exemple:", str(e)[:1500])
+
+a = gtfs_realtime_pb2.FeedMessage()
+a.ParseFromString(get("https://proxy.transport.data.gouv.fr/resource/sncf-gtfs-rt-service-alerts"))
+al = [e for e in a.entity if e.HasField("alert")]
+print("alertes:", len(al))
+mine = [e for e in al if any(ie.trip.trip_id in trips or "TramTrain" in ie.stop_id for ie in e.alert.informed_entity)]
+print("alertes tram-train:", len(mine))
+for e in (mine or al)[:2]: print(str(e)[:1500])
