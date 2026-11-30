@@ -1,6 +1,7 @@
 package fr.tramtrain.app
 
 import android.content.Context
+import fr.tramtrain.sncf.Alert
 import fr.tramtrain.sncf.Departure
 import fr.tramtrain.sncf.DepartureFinder
 import fr.tramtrain.sncf.GtfsImporter
@@ -33,6 +34,8 @@ class DepartureRepository(context: Context) {
         val toHome: List<Departure>,
         /** Null si le temps réel est à jour, sinon la raison (les horaires restent théoriques). */
         val realtimeError: String?,
+        /** Source du temps réel, pour la citer. */
+        val source: SncfClient.Source?,
     )
 
     /** [onDownload] est appelé quand il faut (re)télécharger les horaires, pour l'afficher. */
@@ -41,20 +44,33 @@ class DepartureRepository(context: Context) {
         onDownload: () -> Unit = {},
     ): Result {
         val timetable = timetable(onDownload)
+        val home = settings.home.uic
+        val city = settings.city.uic
         var realtimeError: String? = null
+        var source: SncfClient.Source? = null
         val rt = try {
-            client.realtime()
+            client.realtime(timetable, listOf(home, city), now, alerts()).also { source = it.second }.first
         } catch (e: SncfException) {
             realtimeError = e.message
             RealtimeFeed.EMPTY
         }
-        val home = settings.home.uic
-        val city = settings.city.uic
         return Result(
             toCity = DepartureFinder.next(timetable, rt, home, city, now),
             toHome = DepartureFinder.next(timetable, rt, city, home, now),
             realtimeError = realtimeError,
+            source = source,
         )
+    }
+
+    /** Messages SNCF, rechargés au plus toutes les 10 minutes (le flux pèse ~130 Ko). */
+    private suspend fun alerts(): List<Alert> {
+        val now = System.currentTimeMillis()
+        alertsCache?.let { (at, list) -> if (now - at < ALERTS_TTL_MS) return list }
+        return try {
+            client.alerts().also { alertsCache = now to it }
+        } catch (e: SncfException) {
+            alertsCache?.second ?: emptyList()
+        }
     }
 
     /** Vrai si un train des deux trajets part dans [window] : sinon inutile d'interroger le temps réel. */
@@ -98,5 +114,7 @@ class DepartureRepository(context: Context) {
     companion object {
         private val lock = Mutex()
         @Volatile private var cached: Timetable? = null
+        @Volatile private var alertsCache: Pair<Long, List<Alert>>? = null
+        private const val ALERTS_TTL_MS = 10 * 60 * 1000L
     }
 }

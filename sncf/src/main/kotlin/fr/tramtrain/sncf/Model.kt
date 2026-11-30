@@ -41,6 +41,8 @@ data class Departure(
     /** Vrai si le temps réel SNCF a des informations sur ce train. */
     val realtime: Boolean,
     val messages: List<String> = emptyList(),
+    /** Voie de départ, si connue. */
+    val platform: String? = null,
 ) {
     val delayMinutes: Long
         get() = if (status == DepartureStatus.CANCELLED) 0

@@ -31,10 +31,13 @@ Les nouvelles versions s'installent par-dessus l'ancienne.
 | Flux | Usage | Taille |
 | --- | --- | --- |
 | [GTFS SNCF](https://eu.ftp.opendatasoft.com/sncf/plandata/Export_OpenData_SNCF_GTFS_NewTripId.zip) | horaires théoriques, téléchargés tous les 3 jours, seuls les ~185 trains de la ligne sont gardés | ≈ 5 Mo |
-| [GTFS-RT trip updates](https://proxy.transport.data.gouv.fr/resource/sncf-gtfs-rt-trip-updates) | retards et suppressions | ≈ 650 Ko par appel |
-| [GTFS-RT service alerts](https://proxy.transport.data.gouv.fr/resource/sncf-gtfs-rt-service-alerts) | messages de perturbation | variable |
+| [API Train Nomade](https://trainnomade.fr/api/) `gare/{uic}.json` | retards, suppressions et voies à nos deux arrêts (source principale) | ≈ 1,5 Ko par appel |
+| [GTFS-RT trip updates](https://proxy.transport.data.gouv.fr/resource/sncf-gtfs-rt-trip-updates) | retards et suppressions, en secours si Train Nomade ne répond pas | ≈ 210 Ko compressés |
+| [GTFS-RT service alerts](https://proxy.transport.data.gouv.fr/resource/sncf-gtfs-rt-service-alerts) | messages de perturbation, rechargés au plus toutes les 10 min | ≈ 130 Ko compressés |
 
-Le flux temps réel couvre toute la France : chaque rafraîchissement télécharge donc quelques centaines de Ko.
+Train Nomade compile les données temps réel SNCF (SIRI Lite, licence ODbL), sans clé, limité à
+30 requêtes / 10 s : l'appli l'interroge au plus une fois par minute. Attribution affichée dans l'appli :
+« Données SNCF compilées par Train Nomade ».
 
 ## Compiler
 

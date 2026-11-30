@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import fr.tramtrain.sncf.Departure
 import fr.tramtrain.sncf.DepartureFinder
+import fr.tramtrain.sncf.SncfClient
 import fr.tramtrain.sncf.SncfException
 import fr.tramtrain.sncf.Station
 import kotlinx.coroutines.Job
@@ -34,6 +35,7 @@ data class UiState(
     val updatedAt: LocalDateTime? = null,
     /** Renseigné quand seuls les horaires théoriques sont affichés. */
     val realtimeWarning: String? = null,
+    val source: SncfClient.Source? = null,
     val refreshing: Boolean = false,
 )
 
@@ -110,6 +112,7 @@ class DeparturesViewModel(private val app: Application) : AndroidViewModel(app) 
                         toHome = ListState.Loaded(r.toHome),
                         updatedAt = LocalDateTime.now(DepartureFinder.ZONE),
                         realtimeWarning = r.realtimeError?.let { e -> "Temps réel indisponible ($e) : horaires théoriques" },
+                        source = r.source,
                     )
                 }
             } catch (e: SncfException) {

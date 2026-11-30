@@ -61,7 +61,9 @@ import fr.tramtrain.app.isFavorite
 import fr.tramtrain.app.UiState
 import fr.tramtrain.sncf.Departure
 import fr.tramtrain.sncf.DepartureStatus
+import fr.tramtrain.sncf.SncfClient
 import fr.tramtrain.sncf.Station
+import fr.tramtrain.sncf.TrainNomade
 import fr.tramtrain.sncf.TramTrainLine
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -134,7 +136,10 @@ fun TramTrainApp(vm: DeparturesViewModel = viewModel()) {
                 }
                 state.updatedAt?.let {
                     Text(
-                        "Mis à jour à ${it.format(HOUR)} · données SNCF (transport.data.gouv.fr)",
+                        "Mis à jour à ${it.format(HOUR)} · " + when (state.source) {
+                            SncfClient.Source.TRAIN_NOMADE -> TrainNomade.ATTRIBUTION
+                            else -> "données SNCF (transport.data.gouv.fr)"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     )
@@ -296,7 +301,8 @@ private fun DepartureCard(d: Departure, favorite: Boolean, onToggleFavorite: () 
                 }
             }
             Text(
-                "Arrivée ${d.expectedArrival.format(HOUR)} · ${d.direction}",
+                "Arrivée ${d.expectedArrival.format(HOUR)} · ${d.direction}" +
+                    (d.platform?.let { " · voie $it" } ?: ""),
                 style = MaterialTheme.typography.bodyMedium,
             )
             Text(

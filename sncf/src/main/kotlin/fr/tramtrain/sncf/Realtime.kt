@@ -13,6 +13,9 @@ data class RealtimeFeed(
     companion object {
         val EMPTY = RealtimeFeed(0, emptyMap(), emptyList())
     }
+
+    /** Remplace les mises à jour de trains en gardant les messages. */
+    fun withTripUpdates(updates: Map<String, TripUpdate>) = copy(tripUpdates = updates)
 }
 
 data class TripUpdate(
@@ -29,6 +32,8 @@ data class StopUpdate(
     val departureDelay: Int?,
     val departureTime: Long?,
     val skipped: Boolean,
+    /** Voie, quand elle est publiée (source Train Nomade). */
+    val platform: String? = null,
 ) {
     val uic: String? get() = TramTrainLine.uicOf(stopId)
 }

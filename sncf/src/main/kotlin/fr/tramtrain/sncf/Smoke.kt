@@ -13,17 +13,31 @@ fun main() = runBlocking {
     val timetable = GtfsImporter.import(zip)
     println("GTFS ${timetable.feedVersion} : ${timetable.trips.size} trains de la ligne, " +
         "import en ${System.currentTimeMillis() - t0} ms, taille JSON ${TimetableStore.encode(timetable).length} car.")
-    val rt = client.realtime()
-    val mine = rt.tripUpdates.values.count { u -> u.stops.any { it.uic != null } }
-    println("Temps réel : ${rt.tripUpdates.size} trains, dont $mine sur la ligne ; ${rt.alerts.size} alertes")
     val now = LocalDateTime.now(DepartureFinder.ZONE)
+    val alerts = client.alerts()
+    val sncf = client.sncfTripUpdates()
+    val board = client.nomadeBoard(listOf(TramTrainLine.LA_CHAPELLE_CENTRE.uic, TramTrainLine.NANTES.uic))
+    val nomade = TrainNomade.toTripUpdates(board, timetable)
+    println("Alertes SNCF : ${alerts.size} ; GTFS-RT SNCF : ${sncf.values.count { u -> u.stops.any { it.uic != null } }} trains de la ligne")
+    println("Train Nomade : ${board.passages.size} passages, ${board.passages.count { it.pr == "tramTrain" }} tram-train, " +
+        "${nomade.size} rattachés à un train du GTFS, périmé=${board.expired(now)}")
+    // Les deux sources doivent donner les mêmes retards pour les trains présents dans les deux.
+    for ((k, u) in nomade) {
+        val other = sncf[k] ?: continue
+        val a = u.stops.associate { it.uic to it.departureDelay }
+        val b = other.stops.associate { it.uic to (it.departureDelay ?: it.arrivalDelay) }
+        println("  comparaison $k : Train Nomade $a / SNCF ${b.filterKeys { it in a }} / annulé SNCF=${other.cancelled}")
+    }
+    val (rt, source) = client.realtime(timetable,
+        listOf(TramTrainLine.LA_CHAPELLE_CENTRE.uic, TramTrainLine.NANTES.uic), now, alerts)
+    println("Source temps réel retenue : $source")
     for ((from, to) in listOf(TramTrainLine.LA_CHAPELLE_CENTRE to TramTrainLine.NANTES,
         TramTrainLine.NANTES to TramTrainLine.LA_CHAPELLE_CENTRE)) {
         println("== ${from.name} -> ${to.name} (à $now)")
         val deps = DepartureFinder.next(timetable, rt, from.uic, to.uic, now)
         deps.forEach {
             println("  ${it.scheduledDeparture} -> ${it.expectedDeparture} arr ${it.expectedArrival} " +
-                "n°${it.trainNumber} vers ${it.direction} ${it.status} rt=${it.realtime} ${it.messages}")
+                "n°${it.trainNumber} vers ${it.direction} ${it.status} rt=${it.realtime} voie=${it.platform} ${it.messages}")
         }
         check(deps.isNotEmpty()) { "aucun départ trouvé" }
     }

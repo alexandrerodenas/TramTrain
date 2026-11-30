@@ -77,6 +77,7 @@ object DepartureFinder {
             },
             realtime = update != null,
             messages = messages,
+            platform = stopUpdates[from.uic]?.platform,
         )
     }
 

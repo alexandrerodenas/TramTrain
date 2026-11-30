@@ -1,13 +1,12 @@
 package fr.tramtrain.sncf
 
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.IOException
+import java.time.LocalDateTime
 import java.util.concurrent.TimeUnit
 
 /**
@@ -23,17 +22,48 @@ class SncfClient(private val http: OkHttpClient = defaultHttpClient()) {
         if (!tmp.renameTo(target)) { target.delete(); tmp.renameTo(target) }
     }
 
-    /** Récupère les retards/suppressions et les messages de perturbation. */
-    suspend fun realtime(): RealtimeFeed = coroutineScope {
-        val updates = async(Dispatchers.IO) { call(TRIP_UPDATES_URL) { it.bytes() } }
-        val alerts = async(Dispatchers.IO) {
-            try { call(ALERTS_URL) { it.bytes() } } catch (e: SncfException) { ByteArray(0) }
+    /** Messages de perturbation SNCF (≈ 130 Ko compressés : à ne pas appeler trop souvent). */
+    suspend fun alerts(): List<Alert> = withContext(Dispatchers.IO) {
+        GtfsRealtime.parse(ByteArray(0), call(ALERTS_URL) { it.bytes() }).alerts
+    }
+
+    /** Retards et suppressions de tous les trains SNCF (≈ 210 Ko compressés). */
+    suspend fun sncfTripUpdates(): Map<String, TripUpdate> = withContext(Dispatchers.IO) {
+        GtfsRealtime.parse(call(TRIP_UPDATES_URL) { it.bytes() }).tripUpdates
+    }
+
+    /** Passages aux gares [uics] selon Train Nomade (≈ 1,5 Ko). */
+    suspend fun nomadeBoard(uics: Collection<String>): TrainNomade.Board = withContext(Dispatchers.IO) {
+        TrainNomade.parse(call(TrainNomade.url(uics)) { it.string() })
+    }
+
+    enum class Source { TRAIN_NOMADE, SNCF }
+
+    /**
+     * Temps réel pour nos arrêts : Train Nomade d'abord (léger, avec les voies),
+     * sinon le flux GTFS-RT complet de la SNCF.
+     */
+    suspend fun realtime(
+        timetable: Timetable,
+        uics: Collection<String>,
+        now: LocalDateTime,
+        alerts: List<Alert>,
+    ): Pair<RealtimeFeed, Source> {
+        val nomade = try {
+            nomadeBoard(uics).takeUnless { it.expired(now) }
+        } catch (e: SncfException) {
+            null
+        } catch (e: kotlinx.serialization.SerializationException) {
+            null
         }
-        GtfsRealtime.parse(updates.await(), alerts.await())
+        if (nomade != null) {
+            return RealtimeFeed(0, TrainNomade.toTripUpdates(nomade, timetable), alerts) to Source.TRAIN_NOMADE
+        }
+        return RealtimeFeed(0, sncfTripUpdates(), alerts) to Source.SNCF
     }
 
     private fun <T> call(url: String, read: (okhttp3.ResponseBody) -> T): T {
-        val request = Request.Builder().url(url).header("User-Agent", "TramTrain-Android").build()
+        val request = Request.Builder().url(url).header("User-Agent", "TramTrain-Android (appli perso tram-train Nantes-Chateaubriant)").build()
         try {
             http.newCall(request).execute().use { r ->
                 if (!r.isSuccessful) throw SncfException("Flux SNCF indisponible (${r.code})")
